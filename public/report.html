@@ -17,6 +17,7 @@ table.rep td.txt{text-align:right;}
 table.rep th small{display:block;font-weight:normal;color:var(--muted);font-size:11px;}
 .p{color:var(--accent);font-weight:bold;font-size:15px;}
 .a{color:var(--danger);font-weight:bold;font-size:15px;}
+.l{color:#d98a0b;font-weight:bold;font-size:15px;}
 .n{color:#bbb;}
 .days label{display:inline-flex;align-items:center;gap:4px;margin:0 0 0 12px;font-size:13px;color:var(--text);}
 .days input{width:auto;margin:0;}
@@ -56,6 +57,7 @@ table.rep th small{display:block;font-weight:normal;color:var(--muted);font-size
         <option value="">الكل</option>
         <option value="absent">الغايبين فقط</option>
         <option value="present">الحاضرين فقط</option>
+        <option value="late">المتأخرين فقط</option>
       </select>
     </div>
     <div><label>ترتيب الجدول</label>
@@ -84,7 +86,7 @@ table.rep th small{display:block;font-weight:normal;color:var(--muted);font-size
   <h3 class="print-title">كشف الحضور والغياب — تعليم القرآن، مركز شهركان الإسلامي</h3>
   <div class="summary" id="summary"></div>
   <div class="table-wrap"><table class="rep" id="rep"></table></div>
-  <p class="hint" style="margin-top:8px;">✔ حاضر &nbsp; ✘ غائب &nbsp; — لم يُسجَّل</p>
+  <p class="hint" style="margin-top:8px;">✔ حاضر &nbsp; ⏰ متأخر &nbsp; ✘ غائب &nbsp; — لم يُسجَّل</p>
 </div>
 
 </main>
@@ -163,15 +165,15 @@ async function loadReport(){
       return true;
     });
   students.forEach(s=>{
-    let pc=0, ac=0;
+    let pc=0, ac=0, lc=0;
     dates.forEach(d=>{
       const st = recMap[s._id+'|'+d.key];
-      if(st==='حاضر') pc++; else if(st==='غائب') ac++;
+      if(st==='حاضر') pc++; else if(st==='غائب') ac++; else if(st==='متأخر') lc++;
     });
-    counts[s._id] = {pc, ac};
+    counts[s._id] = {pc, ac, lc};
   });
   const sf = document.getElementById('statusFilter').value;
-  for(let i=students.length-1;i>=0;i--){ const c=counts[students[i]._id]; if((sf==='absent'&&c.ac===0)||(sf==='present'&&c.pc===0)) students.splice(i,1); }
+  for(let i=students.length-1;i>=0;i--){ const c=counts[students[i]._id]; if((sf==='absent'&&c.ac===0)||(sf==='present'&&c.pc===0)||(sf==='late'&&c.lc===0)) students.splice(i,1); }
   const alpha = (a,b)=>sortKey(a.name).localeCompare(sortKey(b.name),'ar');
   students.sort((a,b)=>{
     const ca = counts[a._id], cb = counts[b._id];
@@ -182,18 +184,19 @@ async function loadReport(){
 
   let html = '<thead><tr><th>#</th><th>اسم الطالب</th><th>الصف/الملف</th><th>الأستاذ</th>';
   dates.forEach(d=>{ html += `<th>${d.label}<small>${DAY_NAMES[d.day]}</small></th>`; });
-  html += '<th>حاضر</th><th>غائب</th></tr></thead><tbody>';
+  html += '<th>حاضر</th><th>متأخر</th><th>غائب</th></tr></thead><tbody>';
 
   students.forEach((s,i)=>{
     const g = groupMap[s.groupId];
-    let pc=0, ac=0, cells='';
+    let pc=0, ac=0, lc=0, cells='';
     dates.forEach(d=>{
       const st = recMap[s._id+'|'+d.key];
       if(st==='حاضر'){ pc++; cells += '<td class="p">✔</td>'; }
       else if(st==='غائب'){ ac++; cells += '<td class="a">✘</td>'; }
+      else if(st==='متأخر'){ lc++; cells += '<td class="l">⏰</td>'; }
       else cells += '<td class="n">—</td>';
     });
-    html += `<tr><td>${i+1}</td><td class="name">${esc(s.name)}</td><td class="txt">${esc(g.name)}</td><td class="txt">${esc(g.teacher||'—')}</td>${cells}<td class="p">${pc}</td><td class="a">${ac}</td></tr>`;
+    html += `<tr><td>${i+1}</td><td class="name">${esc(s.name)}</td><td class="txt">${esc(g.name)}</td><td class="txt">${esc(g.teacher||'—')}</td>${cells}<td class="p">${pc}</td><td class="l">${lc}</td><td class="a">${ac}</td></tr>`;
   });
   html += '</tbody>';
   document.getElementById('rep').innerHTML = students.length ? html : '<tbody><tr><td style="padding:20px;">ما فيه طلاب مطابقين للخيارات المحددة.</td></tr></tbody>';

@@ -147,7 +147,7 @@ app.post('/api/attendance/bulk', requireAuth, async (req, res) => {
       update: {
         $set: {
           studentId: r.studentId, groupId, date,
-          status: r.status === 'غائب' ? 'غائب' : 'حاضر',
+          status: ['حاضر', 'غائب', 'متأخر'].includes(r.status) ? r.status : 'حاضر',
           level: (r.level || '').trim(),
           notes: (r.notes || '').trim()
         }

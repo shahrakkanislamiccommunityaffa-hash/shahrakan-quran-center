@@ -225,6 +225,7 @@ function renderStudents(){
       <div class="stu-meta">${esc(meta || '—')}${s.notes ? ' | '+esc(s.notes) : ''}</div>
       <div class="stu-status">
         <button class="present ${a.status==='حاضر'?'on':''}" onclick="setStatus('${s._id}','حاضر')">حاضر</button>
+        <button class="late ${a.status==='متأخر'?'on':''}" onclick="setStatus('${s._id}','متأخر')">متأخر</button>
         <button class="absent ${a.status==='غائب'?'on':''}" onclick="setStatus('${s._id}','غائب')">غائب</button>
       </div>
       <div class="stu-notes"><input placeholder="ملاحظة اليوم" value="${esc(a.notes||'')}" onchange="setNote('${s._id}', this.value)"></div>

@@ -25,7 +25,7 @@ const AttendanceSchema = new mongoose.Schema({
   studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
   groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', required: true },
   date: { type: String, required: true }, // YYYY-MM-DD
-  status: { type: String, enum: ['حاضر', 'غائب'], required: true },
+  status: { type: String, enum: ['حاضر', 'غائب', 'متأخر'], required: true },
   level: { type: String, trim: true, default: '' },
   notes: { type: String, trim: true, default: '' }
 }, { timestamps: true });

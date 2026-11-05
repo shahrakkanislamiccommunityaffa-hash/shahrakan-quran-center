@@ -50,5 +50,6 @@ button.danger{background:var(--danger);}
 .stu-status button.on{opacity:1;}
 .stu-status button.present.on{background:var(--accent);}
 .stu-status button.absent.on{background:var(--danger);}
+.stu-status button.late.on{background:#d98a0b;}
 .stu-notes{flex:3;min-width:160px;}
 .stu-notes input{margin:0;padding:6px 8px;font-size:12px;}
