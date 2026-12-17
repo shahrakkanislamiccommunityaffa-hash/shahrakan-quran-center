@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تقييم الطلبة</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<style>
+.crit{display:flex;align-items:center;gap:6px;}
+.crit span{font-size:12px;color:var(--muted);min-width:74px;}
+.crit button{padding:5px 13px;background:var(--bg);color:var(--text);border:1px solid var(--border);}
+.crit button.s0.on{background:var(--danger);color:#fff;border-color:var(--danger);}
+.crit button.s1.on{background:#f2c200;color:#1f2320;border-color:#f2c200;}
+.crit button.s2.on{background:var(--accent);color:#fff;border-color:var(--accent);}
+.scores{display:flex;flex-direction:column;gap:6px;}
+</style>
+</head>
+<body>
+<header class="sub">
+  ⭐ تقييم الطلبة
+  <a href="home.html" style="color:#fff;text-decoration:none;">➡ الرئيسية</a>
+</header>
+<main>
+
+<div class="card">
+  <div class="row">
+    <button id="stageClassesBtn" onclick="setStage('صفوف')">📚 الصفوف</button>
+    <button id="stageCirclesBtn" class="secondary" onclick="setStage('ملفات')">🕋 الملفات (الحلقات)</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2 id="groupsTitle">الصفوف</h2>
+  <div id="groupGrid" class="group-grid"></div>
+</div>
+
+<div class="card" id="groupDetail" style="display:none;">
+  <h2 id="selectedGroupName"></h2>
+  <div class="row"><div><label>التاريخ</label><input id="evDate" type="date"></div></div>
+  <div id="studentsList"></div>
+  <button id="saveBtn" onclick="saveEval()" style="margin-top:10px;">💾 حفظ التقييم</button>
+  <p id="saveStatus" class="hint"></p>
+</div>
+
+</main>
+<script>
+async function api(path, opts={}){
+  const res = await fetch(path, { headers:{'Content-Type':'application/json'}, ...opts });
+  if(res.status===401){ location.href='/login.html'; throw new Error('unauth'); }
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error || 'خطأ');
+  return data;
+}
+function esc(s){ return (s||'').toString().replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function todayStr(){ const d=new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+
+const CRITERIA = [['behavior','السلوك'],['prayer','صلاة الجماعة'],['absence','الغياب']];
+let stage = 'صفوف';
+let groups = [];
+let selectedGroup = null;
+let students = [];
+let scores = {}; // studentId -> {behavior, prayer, absence}
+let dirty = false;
+let loadSeq = 0;
+
+document.getElementById('evDate').value = todayStr();
+
+// ترتيب الصفوف: القاعدة البغدادية أول شي، بعدها الصفوف حسب ترتيبها (الرابع، الخامس، السادس...)،
+// وأي اسم ثاني (مثل ملف 2، ملف 10) يترتب رقمياً بعدهم.
+const ORDINALS = ['الحادي عشر','الثاني عشر','الاول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر'];
+const ORDINAL_RANK = {'الاول':1,'الثاني':2,'الثالث':3,'الرابع':4,'الخامس':5,'السادس':6,'السابع':7,'الثامن':8,'التاسع':9,'العاشر':10,'الحادي عشر':11,'الثاني عشر':12};
+function normName(n){ return (n||'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim(); }
+function groupRank(name){
+  const n = normName(name);
+  if(n.includes('قاعده')) return 0;
+  for(const o of ORDINALS){ if(n.includes(o)) return ORDINAL_RANK[o]; }
+  return 1000;
+}
+function compareGroups(a,b){
+  const ra = groupRank(a.name), rb = groupRank(b.name);
+  if(ra!==rb) return ra-rb;
+  return a.name.localeCompare(b.name, 'ar', {numeric:true});
+}
+
+function canLeave(){ return !dirty || confirm('فيه تقييم ما انحفظ. تبي تكمل بدون حفظ؟'); }
+
+function setStage(s){
+  if(!canLeave()) return;
+  dirty = false; loadSeq++;
+  stage = s;
+  document.getElementById('stageClassesBtn').className = s==='صفوف' ? '' : 'secondary';
+  document.getElementById('stageCirclesBtn').className = s==='ملفات' ? '' : 'secondary';
+  document.getElementById('groupsTitle').textContent = s==='صفوف' ? 'الصفوف' : 'الملفات (الحلقات)';
+  selectedGroup = null;
+  document.getElementById('groupDetail').style.display = 'none';
+  loadGroups();
+}
+
+function renderGroups(){
+  const el = document.getElementById('groupGrid');
+  if(!groups.length){ el.innerHTML = '<p class="hint">ما فيه صفوف/ملفات مضافة بعد. ضيفها من صفحة حضور الطلاب.</p>'; return; }
+  el.innerHTML = groups.map(g=>`
+    <div class="group-chip ${selectedGroup && selectedGroup._id===g._id ? 'active':''}" onclick="selectGroup('${g._id}')">
+      ${esc(g.name)}
+      <span class="t">${esc(g.teacher||'بدون أستاذ')}</span>
+    </div>`).join('');
+}
+
+async function loadGroups(){
+  const requested = stage;
+  const list = await api('/api/groups?stage='+encodeURIComponent(requested));
+  if(requested!==stage) return;
+  groups = list.sort(compareGroups);
+  renderGroups();
+}
+
+async function selectGroup(id){
+  if(!canLeave()) return;
+  selectedGroup = groups.find(g=>g._id===id);
+  renderGroups();
+  document.getElementById('groupDetail').style.display = 'block';
+  document.getElementById('selectedGroupName').textContent = selectedGroup.name;
+  await loadDay();
+}
+
+async function loadDay(){
+  const seq = ++loadSeq;
+  const date = document.getElementById('evDate').value;
+  const btn = document.getElementById('saveBtn');
+  dirty = false; students = []; scores = {};
+  btn.disabled = true;
+  document.getElementById('studentsList').innerHTML = '<p class="hint">جاري التحميل...</p>';
+  document.getElementById('saveStatus').textContent = '';
+  if(!date) return;
+  const [list, records] = await Promise.all([
+    api('/api/students?groupId='+selectedGroup._id),
+    api(`/api/evaluations?groupId=${selectedGroup._id}&date=${date}`)
+  ]);
+  if(seq!==loadSeq) return; // المستخدم غيّر الصف أو التاريخ
+  students = list;
+  records.forEach(r=>{ scores[r.studentId] = {behavior:r.behavior, prayer:r.prayer, absence:r.absence}; });
+  btn.disabled = false;
+  render();
+}
+
+function render(){
+  const el = document.getElementById('studentsList');
+  if(!students.length){ el.innerHTML = '<p class="hint">ما فيه طلاب بهذا الصف/الملف بعد.</p>'; return; }
+  el.innerHTML = students.map(s=>{
+    const v = scores[s._id] || {};
+    return `<div class="stu-row">
+      <div class="stu-name">${esc(s.name)}</div>
+      <div class="scores">${CRITERIA.map(([k,label])=>`
+        <div class="crit"><span>${label}</span>${[0,1,2].map(n=>
+          `<button class="s${n} ${v[k]===n?'on':''}" onclick="setScore('${s._id}','${k}',${n})">${n}</button>`).join('')}
+        </div>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// الضغط على نفس الرقم مرة ثانية يشيله
+function setScore(id, key, n){
+  scores[id] = scores[id] || {};
+  scores[id][key] = scores[id][key]===n ? null : n;
+  dirty = true;
+  document.getElementById('saveStatus').textContent = '';
+  render();
+}
+
+async function saveEval(){
+  const date = document.getElementById('evDate').value;
+  const records = students.filter(s=>scores[s._id]).map(s=>({ studentId:s._id, ...scores[s._id] }));
+  const status = document.getElementById('saveStatus');
+  status.textContent = 'جاري الحفظ...';
+  try{
+    await api('/api/evaluations/bulk', {method:'POST', body: JSON.stringify({groupId: selectedGroup._id, date, records})});
+    dirty = false;
+    status.textContent = `تم حفظ التقييم بتاريخ ${date}.`;
+  }catch(e){ status.textContent = 'ما انحفظ: '+e.message; }
+}
+
+let lastDate = document.getElementById('evDate').value;
+document.getElementById('evDate').addEventListener('change', e=>{
+  if(!canLeave()){ e.target.value = lastDate; return; }
+  lastDate = e.target.value;
+  loadDay();
+});
+window.addEventListener('beforeunload', e=>{ if(dirty) e.preventDefault(); });
+
+(async function init(){
+  try{ await api('/api/me'); }catch(e){ return; }
+  await loadGroups();
+})();
+</script>
+</body>
+</html>

@@ -5,7 +5,7 @@ const bcrypt = require('bcryptjs');
 const cookieParser = require('cookie-parser');
 const path = require('path');
 
-const { User, Group, Student, Attendance, Teacher, TeacherAttendance } = require('./src/models');
+const { User, Group, Student, Attendance, Teacher, TeacherAttendance, Evaluation } = require('./src/models');
 const { signToken, setAuthCookie, clearAuthCookie, requireAuth } = require('./src/auth');
 
 const app = express();
@@ -123,6 +123,7 @@ app.put('/api/students/:id', requireAuth, async (req, res) => {
 app.delete('/api/students/:id', requireAuth, async (req, res) => {
   await Student.findByIdAndDelete(req.params.id);
   await Attendance.deleteMany({ studentId: req.params.id });
+  await Evaluation.deleteMany({ studentId: req.params.id });
   res.json({ ok: true });
 });
 
@@ -163,6 +164,42 @@ app.post('/api/attendance/bulk', requireAuth, async (req, res) => {
 app.get('/api/students/:id/history', requireAuth, async (req, res) => {
   const records = await Attendance.find({ studentId: req.params.id }).sort({ date: -1 });
   res.json(records);
+});
+
+// ---------- تقييم الطلبة ----------
+app.get('/api/evaluations', requireAuth, async (req, res) => {
+  const { groupId, date } = req.query;
+  if (!groupId || !date) return res.status(400).json({ error: 'الصف/الملف والتاريخ مطلوبين' });
+  res.json(await Evaluation.find({ groupId, date }));
+});
+
+// حفظ تقييم يوم كامل: [{studentId, behavior, prayer, absence}, ...]
+app.post('/api/evaluations/bulk', requireAuth, async (req, res) => {
+  const { groupId, date, records } = req.body || {};
+  if (!groupId || !date || !Array.isArray(records)) {
+    return res.status(400).json({ error: 'بيانات ناقصة' });
+  }
+  const point = v => ([0, 1, 2].includes(v) ? v : null);
+  const ops = records.map(r => {
+    const scores = { behavior: point(r.behavior), prayer: point(r.prayer), absence: point(r.absence) };
+    const filter = { studentId: r.studentId, date };
+    // لو انشالت كل النقاط نحذف السجل
+    if (Object.values(scores).every(v => v === null)) return { deleteOne: { filter } };
+    return { updateOne: { filter, update: { $set: { ...filter, groupId, ...scores } }, upsert: true } };
+  });
+  if (ops.length) await Evaluation.bulkWrite(ops);
+  res.json({ ok: true });
+});
+
+app.get('/api/report/evaluations', requireAuth, async (req, res) => {
+  const { from, to } = req.query;
+  if (!from || !to) return res.status(400).json({ error: 'حدد تاريخ البداية والنهاية' });
+  const [groups, students, records] = await Promise.all([
+    Group.find(),
+    Student.find(),
+    Evaluation.find({ date: { $gte: from, $lte: to } })
+  ]);
+  res.json({ groups, students, records });
 });
 
 // ---------- كشف الحضور والغياب (تقرير) ----------

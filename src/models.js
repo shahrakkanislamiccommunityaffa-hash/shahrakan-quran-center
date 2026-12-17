@@ -44,7 +44,20 @@ const TeacherAttendanceSchema = new mongoose.Schema({
   status: { type: String, enum: ['حاضر','غائب'] } // السجلات القديمة بدون حالة = حاضر
 }, { timestamps: true });
 
+// تقييم طالب بتاريخ معيّن: كل بند 0 أو 1 أو 2 (null = ما تقيّم)
+const points = { type: Number, enum: [0, 1, 2, null], default: null };
+const EvaluationSchema = new mongoose.Schema({
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
+  groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', required: true },
+  date: { type: String, required: true }, // YYYY-MM-DD
+  behavior: points,  // السلوك
+  prayer: points,    // صلاة الجماعة
+  absence: points    // الغياب
+}, { timestamps: true });
+EvaluationSchema.index({ studentId: 1, date: 1 }, { unique: true });
+
 module.exports = {
+  Evaluation: mongoose.model('Evaluation', EvaluationSchema),
   User: mongoose.model('User', UserSchema),
   Group: mongoose.model('Group', GroupSchema),
   Student: mongoose.model('Student', StudentSchema),

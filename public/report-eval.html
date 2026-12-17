@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>كشف تقييم الطلبة</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<style>
+main.wide{max-width:1200px;}
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:10px;}
+table.rep{border-collapse:collapse;width:100%;font-size:13px;background:var(--card);}
+table.rep th,table.rep td{border:1px solid var(--border);padding:6px 8px;text-align:center;white-space:nowrap;}
+table.rep th{background:#f0efe9;color:var(--accent-dark);position:sticky;top:0;}
+table.rep td.name{text-align:right;font-weight:bold;}
+table.rep td.txt{text-align:right;}
+table.rep th small{display:block;font-weight:normal;color:var(--muted);font-size:11px;}
+.p{color:var(--accent);font-weight:bold;font-size:15px;}
+.a{color:var(--danger);font-weight:bold;font-size:15px;}
+.l{color:#d98a0b;font-weight:bold;font-size:15px;}
+.n{color:#bbb;}
+.days label{display:inline-flex;align-items:center;gap:4px;margin:0 0 0 12px;font-size:13px;color:var(--text);}
+.days input{width:auto;margin:0;}
+.summary{margin:10px 0;color:var(--muted);font-size:13px;}
+.print-title{display:none;text-align:center;margin-bottom:10px;}
+@media print{
+  @page{size:portrait;margin:10mm;}
+  header,.no-print{display:none !important;}
+  body{background:#fff;}
+  main{padding:0;max-width:none;}
+  .card{border:none;padding:0;}
+  .table-wrap{overflow:visible;border:none;}
+  table.rep{font-size:11px;}
+  table.rep tr{break-inside:avoid;}
+  table.rep th{position:static;background:#eee !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .print-title{display:block;}
+}
+</style>
+</head>
+<body>
+<header class="sub">
+  📊 كشف تقييم الطلبة
+  <a href="home.html" style="color:#fff;text-decoration:none;">➡ الرئيسية</a>
+</header>
+<main>
+
+<div class="card no-print">
+  <h2>خيارات الكشف</h2>
+  <div class="row">
+    <div><label>من تاريخ</label><input id="fromDate" type="date"></div>
+    <div><label>إلى تاريخ</label><input id="toDate" type="date"></div>
+    <div><label>المرحلة</label>
+      <select id="stageFilter"><option value="">الكل (صفوف وملفات)</option><option value="صفوف">الصفوف</option><option value="ملفات">الملفات (الحلقات)</option></select>
+    </div>
+    <div><label>الصف/الملف</label><select id="groupFilter"><option value="">الكل</option></select></div>
+    <div><label>ترتيب الجدول</label>
+      <select id="sortBy"><option value="alpha">أبجدي (أ ← ي)</option><option value="total">الأعلى نقاطاً</option></select>
+    </div>
+  </div>
+  <button onclick="loadReport()">🔄 تحديث الكشف</button>
+  <button class="secondary" onclick="window.print()">🖨 طباعة</button>
+</div>
+
+<div class="card">
+  <h3 class="print-title">كشف تقييم الطلبة — تعليم القرآن، مركز شهركان الإسلامي</h3>
+  <div class="summary" id="summary"></div>
+  <div class="table-wrap"><table class="rep" id="rep"></table></div>
+  <p class="hint" style="margin-top:8px;">كل بند من 0 إلى 2 باليوم، والأرقام بالكشف هي مجموع الفترة.</p>
+</div>
+
+</main>
+<script>
+async function api(path, opts={}){
+  const res = await fetch(path, { headers:{'Content-Type':'application/json'}, ...opts });
+  if(res.status===401){ location.href='/login.html'; throw new Error('unauth'); }
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error || 'خطأ');
+  return data;
+}
+function esc(s){ return (s||'').toString().replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const p2 = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
+const KEYS = ['behavior','prayer','absence'];
+
+// مفتاح ترتيب أبجدي عربي: يوحّد الألف/الياء/التاء المربوطة ويشيل التشكيل
+function sortKey(name){
+  return (name||'').trim()
+    .replace(/[\u064B-\u065F\u0670]/g,'')
+    .replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
+}
+
+let allGroups = [];
+
+function fillGroupFilter(){
+  const stage = document.getElementById('stageFilter').value;
+  const sel = document.getElementById('groupFilter');
+  const keep = sel.value;
+  const list = allGroups
+    .filter(g=>!stage || g.stage===stage)
+    .sort((a,b)=>a.name.localeCompare(b.name,'ar',{numeric:true}));
+  sel.innerHTML = '<option value="">الكل</option>' + list.map(g=>`<option value="${g._id}">${esc(g.name)}</option>`).join('');
+  if(list.some(g=>g._id===keep)) sel.value = keep;
+}
+
+async function loadReport(){
+  const from = document.getElementById('fromDate').value;
+  const to = document.getElementById('toDate').value;
+  if(!from || !to) return alert('حدد التاريخين');
+
+  const data = await api(`/api/report/evaluations?from=${from}&to=${to}`);
+  allGroups = data.groups;
+  fillGroupFilter();
+
+  const stage = document.getElementById('stageFilter').value;
+  const groupId = document.getElementById('groupFilter').value;
+  const groupMap = {};
+  data.groups.forEach(g=>groupMap[g._id]=g);
+
+  // مجموع كل بند لكل طالب
+  const sums = {};
+  data.records.forEach(r=>{
+    const c = sums[r.studentId] = sums[r.studentId] || {days:0, behavior:0, prayer:0, absence:0, total:0, max:0};
+    c.days++;
+    KEYS.forEach(k=>{ if(r[k]!==null && r[k]!==undefined){ c[k]+=r[k]; c.total+=r[k]; c.max+=2; } });
+  });
+
+  const students = data.students.filter(s=>{
+    const g = groupMap[s.groupId];
+    return g && (!stage || g.stage===stage) && (!groupId || g._id===groupId);
+  });
+  const byTotal = document.getElementById('sortBy').value==='total';
+  students.sort((a,b)=>
+    (byTotal ? (sums[b._id]?.total||0)-(sums[a._id]?.total||0) : 0)
+    || sortKey(a.name).localeCompare(sortKey(b.name),'ar'));
+
+  let html = '<thead><tr><th>#</th><th>اسم الطالب</th><th>الصف/الملف</th><th>أيام التقييم</th><th>السلوك</th><th>صلاة الجماعة</th><th>الغياب</th><th>المجموع</th></tr></thead><tbody>';
+  students.forEach((s,i)=>{
+    const c = sums[s._id];
+    const cells = c
+      ? `<td>${c.days}</td><td>${c.behavior}</td><td>${c.prayer}</td><td>${c.absence}</td><td class="p">${c.total} من ${c.max}</td>`
+      : '<td class="n">—</td>'.repeat(5);
+    html += `<tr><td>${i+1}</td><td class="name">${esc(s.name)}</td><td class="txt">${esc(groupMap[s.groupId].name)}</td>${cells}</tr>`;
+  });
+  html += '</tbody>';
+  document.getElementById('rep').innerHTML = students.length ? html : '<tbody><tr><td style="padding:20px;">ما فيه طلاب مطابقين للخيارات المحددة.</td></tr></tbody>';
+  document.getElementById('summary').textContent = `${students.length} طالب — من ${from} إلى ${to}`;
+}
+
+// الافتراضي: من أول الشهر إلى اليوم
+document.getElementById('toDate').value = ymd(new Date());
+document.getElementById('fromDate').value = ymd(new Date()).slice(0,8)+'01';
+['fromDate','toDate','sortBy','groupFilter'].forEach(id=>document.getElementById(id).addEventListener('change', loadReport));
+document.getElementById('stageFilter').addEventListener('change', ()=>{ fillGroupFilter(); loadReport(); });
+
+(async function init(){
+  try{ await api('/api/me'); }catch(e){ return; }
+  await loadReport();
+})();
+</script>
+</body>
+</html>
